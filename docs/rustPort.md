@@ -1,6 +1,6 @@
 # Rust port of the native addon
 
-`3.0.0-rustalpha.6` replaces the C++ N-API addon (`src/*.cpp`, ~6.6k lines) with Rust, and
+`3.0.0-rustalpha.7` replaces the C++ N-API addon (`src/*.cpp`, ~6.6k lines) with Rust, and
 narrows the public API to what we actually use.
 
 ## Why
@@ -77,9 +77,8 @@ src/statement.rs   ODBCStatement
   absent — and all three are needed only by features this release removes, so after the
   scope cut there is no gap at all.
 - _"Borrowed handle lifetimes cannot live in a `'static` napi object."_
-  `SharedConnection<'env> = Arc<Mutex<Connection<'env>>>` implements `StatementParent`, so
-  `into_prepared` yields `Prepared<StatementConnection<SharedConnection<'static>>>` — owned,
-  `Send`, `'static`. It solves the problem better than the hand-rolled RAII layer that was
+  `Shared<Connection<'env>>` implements `KeepConnectionOpen`, so `into_prepared` yields
+  `Prepared<StatementConnection<Shared<Connection<'static>>>>` — owned, `Send`, `'static`. It solves the problem better than the hand-rolled RAII layer that was
   started here, and `Connection`, `StatementImpl` and `StatementConnection` already carry
   the correct `Send` impls.
 

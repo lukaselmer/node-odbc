@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.0.0-rustalpha.7] - 2026-12-26
+
+### Security
+
+- `napi` moves from 3.12.1 to 3.18.0, past five high-severity advisories: GHSA-3hv5-cch8-c72w,
+  GHSA-7qh9-r57w-m46c, GHSA-f334-75xc-qxv3, GHSA-hwjc-hcp6-3fhx and GHSA-rhpj-pggq-896v. The addon
+  uses none of the affected APIs, but the old version was compiled in and listed in `Cargo.lock`.
+- `rustix` moves past RUSTSEC-2026-0486.
+
+### Changed
+
+- `odbc-api` moves from 29 to 30, which closes a soundness hole in how statements keep their
+  connection alive. All other dependencies are updated as well.
+
 ## [3.0.0-rustalpha.6] - 2026-08-19
 
 ### Added

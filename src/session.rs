@@ -8,15 +8,17 @@ use crate::query::{self, Parameter};
 use crate::value::ResultSet;
 use odbc_api::{
     Connection, ConnectionOptions as DriverOptions, ConnectionTransitions, Cursor, Environment,
-    Preallocated, Prepared, SharedConnection, handles::StatementConnection,
+    Preallocated, Prepared, Shared, handles::StatementConnection,
 };
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::OnceLock;
+
+type SharedConnection = Shared<Connection<'static>>;
 
 /// Owned rather than borrowed from the connection, which is what lets a
 /// statement outlive the call that created it and sit in a JavaScript object.
-type OwnedStatement = Prepared<StatementConnection<SharedConnection<'static>>>;
-type OwnedPreallocated = Preallocated<StatementConnection<SharedConnection<'static>>>;
+type OwnedStatement = Prepared<StatementConnection<SharedConnection>>;
+type OwnedPreallocated = Preallocated<StatementConnection<SharedConnection>>;
 
 #[derive(Debug, Clone, Default)]
 pub struct ConnectionOptions {
@@ -24,7 +26,7 @@ pub struct ConnectionOptions {
 }
 
 pub struct Session {
-    connection: SharedConnection<'static>,
+    connection: SharedConnection,
     statements: HashMap<u32, StatementSlot>,
     next_statement_id: u32,
 }
@@ -46,7 +48,7 @@ impl Session {
             .map_err(|error| query::plain(error, "[odbc] Error connecting to the database"))?;
 
         Ok(Self {
-            connection: Arc::new(Mutex::new(connection)),
+            connection: Shared::new(connection),
             statements: HashMap::new(),
             next_statement_id: 0,
         })
@@ -88,8 +90,8 @@ impl Session {
     /// synchronous getter that has to reach ODBC at all. It therefore runs only
     /// when the connection's thread is idle; see the getter in `connection.rs`.
     pub fn is_connected(&self) -> bool {
-        let connection = self.connection.lock().expect("connection poisoned");
-        !connection.is_dead().unwrap_or(false)
+        let guard = self.connection.lock();
+        !guard.connection().is_dead().unwrap_or(false)
     }
 
     pub fn create_statement(&mut self) -> u32 {
@@ -100,8 +102,9 @@ impl Session {
     }
 
     pub fn prepare(&mut self, id: u32, sql: &str) -> OdbcResult<()> {
-        let connection = Arc::clone(&self.connection);
-        let prepared = connection
+        let prepared = self
+            .connection
+            .lock()
             .into_prepared(sql)
             .map_err(|error| query::plain(error, "[odbc] Error preparing the statement"))?;
 
@@ -177,7 +180,8 @@ impl Session {
     }
 
     fn preallocate(&self) -> OdbcResult<OwnedPreallocated> {
-        Arc::clone(&self.connection)
+        self.connection
+            .lock()
             .into_preallocated()
             .map_err(|error| query::plain(error, "[odbc] Error allocating a statement handle"))
     }
@@ -193,8 +197,8 @@ impl Session {
         message: &str,
         action: impl FnOnce(&Connection<'static>) -> Result<(), odbc_api::Error>,
     ) -> OdbcResult<()> {
-        let connection = self.connection.lock().expect("connection poisoned");
-        action(&connection).map_err(|error| query::plain(error, message))
+        let guard = self.connection.lock();
+        action(guard.connection()).map_err(|error| query::plain(error, message))
     }
 }
 

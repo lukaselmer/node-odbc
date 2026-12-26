@@ -1,6 +1,6 @@
 [package]
 name = "odbc-napi"
-version = "3.0.0-rustalpha.6"
+version = "3.0.0-rustalpha.7"
 edition = "2024"
 rust-version = "1.90"
 license = "MIT"
@@ -13,7 +13,7 @@ crate-type = ["cdylib"]
 [dependencies]
 napi = { version = "3", default-features = false, features = ["napi8"] }
 napi-derive = "3"
-odbc-api = "29"
+odbc-api = "30"
 
 [build-dependencies]
 napi-build = "2"
