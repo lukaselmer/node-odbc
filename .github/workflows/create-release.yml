@@ -135,6 +135,8 @@ jobs:
           done
 
       - name: Attach the artefacts to the release
-        run: gh release create "$GITHUB_REF_NAME" release/*.node --verify-tag --generate-notes --prerelease=${{ env.tag != 'latest' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
+        with:
+          files: release/*.node
+          generate_release_notes: true
+          prerelease: ${{ env.tag != 'latest' }}
