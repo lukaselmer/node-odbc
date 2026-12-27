@@ -4,9 +4,11 @@
 
 use crate::catalog::{self, Selector};
 use crate::encoding::TextEncoding;
-use crate::error::{OdbcFailure, OdbcResult};
+use crate::error::{OdbcFailure, OdbcResult, collect, or_placeholder};
 use crate::query::{self, Parameter};
 use crate::value::ResultSet;
+use odbc_api::handles::{AsStatementRef, Statement as _};
+use odbc_api::sys::{SQLPrepare, SqlReturn};
 use odbc_api::{
     Connection, ConnectionOptions as DriverOptions, ConnectionTransitions, Cursor, Environment,
     Preallocated, Prepared, Shared, handles::StatementConnection,
@@ -58,17 +60,29 @@ impl Session {
         })
     }
 
+    pub fn query(&mut self, sql: &str, parameters: &[Parameter]) -> OdbcResult<ResultSet> {
+        if self.encoding.leaves_unchanged(sql) {
+            return self.query_directly(sql, parameters);
+        }
+        let mut statement = self.prepare_statement(sql)?;
+        run(
+            &mut statement,
+            parameters,
+            Some(sql.to_owned()),
+            self.encoding,
+        )
+    }
+
     /// One-shot execution. Uses a preallocated statement rather than
     /// `Connection::execute` so the row count is still readable once the
     /// cursor is done, which is what `result.count` reports for
     /// INSERT/UPDATE/DELETE.
-    pub fn query(&mut self, sql: &str, parameters: &[Parameter]) -> OdbcResult<ResultSet> {
+    fn query_directly(&mut self, sql: &str, parameters: &[Parameter]) -> OdbcResult<ResultSet> {
         let mut statement = self.preallocate()?;
         let bound = query::bind(parameters, self.encoding)?;
 
-        let cursor = self
-            .encoding
-            .with_sql(sql, |sql| statement.execute(sql, bound.as_slice()))?
+        let cursor = statement
+            .execute(sql, bound.as_slice())
             .map_err(|error| query::plain(error, "[odbc] Error executing the statement"))?;
 
         let drained = drain(cursor, self.encoding)?;
@@ -107,10 +121,7 @@ impl Session {
     }
 
     pub fn prepare(&mut self, id: u32, sql: &str) -> OdbcResult<()> {
-        let prepared = self
-            .encoding
-            .with_sql(sql, |sql| self.connection.lock().into_prepared(sql))?
-            .map_err(|error| query::plain(error, "[odbc] Error preparing the statement"))?;
+        let prepared = self.prepare_statement(sql)?;
 
         let slot = self.slot(id)?;
         slot.prepared = Some(prepared);
@@ -143,15 +154,8 @@ impl Session {
         let encoding = self.encoding;
         let slot = self.slot(id)?;
         let sql = slot.sql.clone();
-        let bound = query::bind(&slot.parameters, encoding)?;
         let statement = slot.prepared.as_mut().ok_or_else(not_prepared)?;
-
-        let cursor = statement
-            .execute(bound.as_slice())
-            .map_err(|error| query::plain(error, "[odbc] Error executing the statement"))?;
-
-        let drained = drain(cursor, encoding)?;
-        Ok(assemble(drained, statement.affected_rows(), sql))
+        run(statement, &slot.parameters, sql, encoding)
     }
 
     pub fn remove_statement(&mut self, id: u32) {
@@ -184,6 +188,25 @@ impl Session {
         Ok(())
     }
 
+    /// `odbc-api` only takes a statement in UTF-8. For any other, it prepares a stand-in, which the
+    /// actual bytes then replace.
+    fn prepare_statement(&self, sql: &str) -> OdbcResult<OwnedStatement> {
+        if self.encoding.leaves_unchanged(sql) {
+            return self.prepare_text(sql);
+        }
+        let bytes = self.encoding.encode(sql)?;
+        let mut statement = self.prepare_text("SELECT 1")?;
+        prepare_bytes(&mut statement, &bytes)?;
+        Ok(statement)
+    }
+
+    fn prepare_text(&self, sql: &str) -> OdbcResult<OwnedStatement> {
+        self.connection
+            .lock()
+            .into_prepared(sql)
+            .map_err(|error| query::plain(error, PREPARE_FAILED))
+    }
+
     fn preallocate(&self) -> OdbcResult<OwnedPreallocated> {
         self.connection
             .lock()
@@ -205,6 +228,36 @@ impl Session {
         let guard = self.connection.lock();
         action(guard.connection()).map_err(|error| query::plain(error, message))
     }
+}
+
+const PREPARE_FAILED: &str = "[odbc] Error preparing the statement";
+
+fn prepare_bytes(statement: &mut OwnedStatement, sql: &[u8]) -> OdbcResult<()> {
+    let handle = statement.as_stmt_ref();
+    // Safe: the driver copies the text during the call.
+    let outcome = unsafe { SQLPrepare(handle.as_sys(), sql.as_ptr(), sql.len() as i32) };
+    if outcome == SqlReturn::SUCCESS || outcome == SqlReturn::SUCCESS_WITH_INFO {
+        return Ok(());
+    }
+    Err(OdbcFailure {
+        message: PREPARE_FAILED.to_owned(),
+        errors: or_placeholder(collect(&handle)),
+    })
+}
+
+fn run(
+    statement: &mut OwnedStatement,
+    parameters: &[Parameter],
+    sql: Option<String>,
+    encoding: TextEncoding,
+) -> OdbcResult<ResultSet> {
+    let bound = query::bind(parameters, encoding)?;
+    let cursor = statement
+        .execute(bound.as_slice())
+        .map_err(|error| query::plain(error, "[odbc] Error executing the statement"))?;
+
+    let drained = drain(cursor, encoding)?;
+    Ok(assemble(drained, statement.affected_rows(), sql))
 }
 
 /// Consumes the cursor, so that the statement is free again: `SQLRowCount`

@@ -43,6 +43,7 @@ export class Pool {
 
   private readonly waitingConnectionWork: WaitingWork[] = []
   private connectionsBeingCreatedCount = 0
+  private isClosed = false
   private shrinkTimer: ReturnType<typeof setInterval> | undefined
 
   /** When each free connection was last returned, so shrinking can tell which are unused. */
@@ -73,6 +74,7 @@ export class Pool {
   async init(): Promise<void> {
     if (this.isOpen) return
     this.isOpen = true
+    this.isClosed = false
 
     this.increasePoolSize(this.initialSize)
     this.freeConnections.unshift(await this.connect())
@@ -120,13 +122,14 @@ export class Pool {
     }
   }
 
-  /** Closes every connection the pool holds. */
+  /** Closes every connection the pool holds, and those still opening or in use once they are done. */
   async close(): Promise<void> {
     this.stopShrinking()
 
     const connections = [...this.freeConnections]
     this.freeConnections.length = 0
     this.isOpen = false
+    this.isClosed = true
 
     await Promise.all(connections.map((connection) => this.closeOne(connection)))
   }
@@ -188,6 +191,10 @@ export class Pool {
    */
   private handOut(connection: PooledConnection): void {
     const waiting = this.waitingConnectionWork.shift()
+    if (!waiting && this.isClosed) {
+      void this.closeOne(connection).catch(() => {})
+      return
+    }
     if (!waiting) {
       this.idleSince.set(connection, Date.now())
       this.freeConnections.push(connection)
@@ -213,6 +220,11 @@ export class Pool {
   }
 
   private async openOne(): Promise<void> {
+    if (this.isClosed && this.waitingConnectionWork.length === 0) {
+      this.connectionsBeingCreatedCount--
+      return
+    }
+
     let nativeConnection: NativeConnection
     try {
       nativeConnection = await native.connect(this.connectionConfig)

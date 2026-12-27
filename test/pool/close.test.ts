@@ -10,4 +10,31 @@ describe('.close()', () => {
     await createdPool.close()
     expect(createdPool.freeConnections.length).toBe(0)
   })
+
+  it('closes the connections it was still opening', async () => {
+    const closed = await pool({ connectionString: connectionString(), initialSize: 3 })
+    await closed.close()
+
+    await openEverythingQueued()
+
+    expect(closed.poolSize).toBe(0)
+    expect(closed.freeConnections).toHaveLength(0)
+  })
+
+  it('closes a connection that is returned after the pool was closed', async () => {
+    const closed = await pool({ connectionString: connectionString(), initialSize: 1 })
+    const borrowed = await closed.connect()
+    await closed.close()
+
+    await borrowed.close()
+
+    await waitFor(() => closed.poolSize === 0)
+    expect(borrowed.connected).toBe(false)
+  })
 })
+
+/** Connections open one after the other across all pools, so a new one comes last. */
+async function openEverythingQueued(): Promise<void> {
+  const last = await pool({ connectionString: connectionString(), initialSize: 1 })
+  await last.close()
+}

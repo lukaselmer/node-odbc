@@ -13,6 +13,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - A column name that is not valid UTF-8 no longer kills the thread of the connection.
+- Closing a pool also closes the connections it is still opening, and those returned to it later.
 
 ## [3.0.0-rustalpha.7] - 2026-12-26
 

@@ -50,8 +50,8 @@ export interface ConnectionParameters {
   /** Seconds to wait for a connection to be established. 0, the default, waits forever. */
   loginTimeout?: number
   /**
-   * The character set the driver exchanges text in, such as `windows-1252`. Defaults to UTF-8. Text
-   * it cannot hold is rejected rather than replaced.
+   * The character set the driver exchanges text in: `utf-8`, the default, or a single-byte code page
+   * such as `windows-1252`. Text it cannot hold is rejected rather than replaced.
    */
   encoding?: string
 }

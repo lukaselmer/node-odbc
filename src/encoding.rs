@@ -15,10 +15,11 @@ impl Default for TextEncoding {
 }
 
 impl TextEncoding {
-    /// ODBC's narrow functions need an extension of ASCII, which UTF-16 is not.
+    /// UTF-8 or a single-byte code page, because those give back every character they accept.
+    /// Shift_JIS, for one, stores `¥` as a backslash.
     pub fn named(name: &str) -> OdbcResult<Self> {
         Encoding::for_label(name.as_bytes())
-            .filter(|encoding| encoding.is_ascii_compatible())
+            .filter(|&encoding| encoding == UTF_8 || encoding.is_single_byte())
             .map(Self)
             .ok_or_else(|| {
                 OdbcFailure::new(format!(
@@ -56,20 +57,10 @@ impl TextEncoding {
         !self.0.encode(character.encode_utf8(&mut [0; 4])).2
     }
 
-    /// Runs `action` with the statement in this encoding.
-    ///
-    /// `odbc-api` takes a `&str`, but only forwards its address and length.
-    #[cfg(not(windows))]
-    pub fn with_sql<T>(self, sql: &str, action: impl FnOnce(&str) -> T) -> OdbcResult<T> {
-        let bytes = self.encode(sql)?;
-        // Not UTF-8 when it holds an umlaut, and nothing reads it as text before the driver does.
-        Ok(action(unsafe { std::str::from_utf8_unchecked(&bytes) }))
-    }
-
-    /// Windows takes the statement in UTF-16, whatever the encoding of the data.
-    #[cfg(windows)]
-    pub fn with_sql<T>(self, sql: &str, action: impl FnOnce(&str) -> T) -> OdbcResult<T> {
-        Ok(action(sql))
+    /// Whether the driver takes the statement as it is. Windows passes statements in UTF-16, whatever
+    /// the encoding of the data.
+    pub fn leaves_unchanged(self, sql: &str) -> bool {
+        cfg!(windows) || self.is_utf8() || sql.is_ascii()
     }
 
     #[cfg(not(windows))]
@@ -132,6 +123,7 @@ mod tests {
     #[test]
     fn rejects_what_a_narrow_driver_function_cannot_take() {
         assert!(TextEncoding::named("utf-16le").is_err());
+        assert!(TextEncoding::named("shift_jis").is_err());
         assert!(TextEncoding::named("windows-1525").is_err());
     }
 }

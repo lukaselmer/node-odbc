@@ -65,6 +65,17 @@ describe.skipIf(!windows1252Connection)('a driver that exchanges text in windows
     await statement.close()
   })
 
+  it('counts the rows of a statement with umlauts, and reports why one fails', async () => {
+    const inserted = await connection.query(
+      `INSERT INTO ${qualifiedTable()} VALUES(?, 'Köniz', ?)`,
+      [1, 1],
+    )
+    const failing = connection.query(`SELECT "ä" FROM ${qualifiedTable()}`)
+
+    expect(inserted.count).toBe(1)
+    await expect(failing).rejects.toMatchObject({ odbcErrors: [{ state: '42703' }] })
+  })
+
   it('takes umlauts in the names given to the catalog functions', async () => {
     await connection.query('CREATE TABLE "zürich" ("strasse" INTEGER)')
 
@@ -92,7 +103,7 @@ describe.skipIf(!windows1252Connection)('a driver that exchanges text in windows
 })
 
 describe('the encoding option', () => {
-  it.each(['windows-1525', 'utf-16le'])('rejects %s', async (encoding) => {
+  it.each(['windows-1525', 'utf-16le', 'shift_jis'])('rejects %s', async (encoding) => {
     await expect(connect({ connectionString: 'DSN=unused', encoding })).rejects.toThrow(
       `"${encoding}" is not an encoding a driver can exchange text in`,
     )
