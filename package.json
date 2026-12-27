@@ -1,28 +1,17 @@
 {
   "name": "@lukaselmer/odbc",
+  "version": "3.0.0-rustalpha.7",
   "description": "unixodbc bindings for node",
-  "version": "2.7.1",
   "homepage": "https://github.com/lukaselmer/node-odbc",
-  "main": "lib/odbc.js",
-  "types": "lib/odbc.d.ts",
-  "files": [
-    "src/",
-    "lib/",
-    "prebuilds/",
-    "CHANGELOG.md",
-    "binding.gyp"
-  ],
-  "repository": {
-    "type": "git",
-    "url": "git://github.com/lukaselmer/node-odbc.git"
-  },
   "bugs": {
     "url": "https://github.com/lukaselmer/node-odbc/issues"
   },
-  "publishConfig": {
-    "access": "public"
-  },
+  "license": "MIT",
   "contributors": [
+    {
+      "name": "Lukas Elmer",
+      "email": "lukas.elmer@gmail.com"
+    },
     {
       "name": "Mark Irish",
       "email": "mirish@ibm.com"
@@ -36,31 +25,59 @@
       "email": "notwink@gmail.com"
     }
   ],
-  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lukaselmer/node-odbc.git"
+  },
   "directories": {
     "lib": "."
   },
-  "engines": {
-    "node": ">=22.0.0"
+  "files": [
+    "dist/",
+    "src/",
+    "prebuilds/",
+    "scripts/build.mjs",
+    "build.rs",
+    "Cargo.toml",
+    "Cargo.lock",
+    "CHANGELOG.md"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
-    "build": "prebuildify --napi --strip",
-    "install": "node-gyp-build",
-    "test": "mocha --slow 5000 --timeout 30000"
+    "build": "node scripts/build.mjs",
+    "build:linux-x64": "node scripts/cross-build-linux.mjs",
+    "build:ts": "node scripts/generateConstants.mjs && rm -rf dist && tsc -p tsconfig.build.json",
+    "prepack": "npm run build:ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:rust": "cargo test"
   },
-  "dependencies": {
-    "async": "^3.2.6",
-    "node-gyp-build": "^4.8.4"
-  },
-  "gypfile": true,
   "devDependencies": {
-    "@eslint/js": "^10.0.0",
-    "@stylistic/eslint-plugin": "^5.10.0",
-    "dotenv": "^17.0.0",
-    "eslint": "^10.0.3",
-    "globals": "^17.4.0",
-    "mocha": "^11.7.4",
-    "node-addon-api": "^8.6.0",
-    "prebuildify": "^6.0.1"
+    "@napi-rs/cli": "^3.13.0",
+    "@types/node": "^26.6.12",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=24.0.0"
   }
 }
