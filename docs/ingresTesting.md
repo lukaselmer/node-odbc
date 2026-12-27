@@ -16,8 +16,9 @@ hang the process:
 | 20 sequential connect/query/close cycles            | —                 | ~9 s              |
 | 8 concurrent connections                            | —                 | ~0.7 s            |
 
-A 50 ms heartbeat runs throughout and is reported at the end; it is the check that the event
-loop never stalled, which is what the original defect actually did.
+A 50 ms heartbeat runs throughout; it is the check that the event loop never stalled, which is
+what the original defect actually did. The script exits with 1 when a scenario fails or the loop
+stalls for more than a second.
 
 ## Running it
 
