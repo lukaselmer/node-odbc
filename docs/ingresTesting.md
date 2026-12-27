@@ -6,7 +6,7 @@ thread other than the one that used it completes in 78 ms against psqlodbc and h
 against Actian. So the threading model is only really exercised by a run against a real
 Ingres.
 
-`test/manual/ingres-deadlock.mjs` is that run. It covers the scenarios that used to freeze or
+`test/manual/ingres-deadlock.ts` is that run. It covers the scenarios that used to freeze or
 hang the process:
 
 | Scenario                                            | Before            | Now               |
@@ -22,7 +22,7 @@ loop never stalled, which is what the original defect actually did.
 ## Running it
 
 ```sh
-SMOKE_CONNECTION_STRING='DSN=your_ingres_dsn' node test/manual/ingres-deadlock.mjs
+SMOKE_CONNECTION_STRING='DSN=your_ingres_dsn' node test/manual/ingres-deadlock.ts
 ```
 
 ## Getting a driver

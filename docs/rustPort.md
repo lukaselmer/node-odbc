@@ -64,7 +64,7 @@ src/statement.rs   ODBCStatement
 
 ## Choices
 
-**`odbc-api` 29.** Two safe wrappers were evaluated against writing our own layer on
+**`odbc-api` 30.** Two safe wrappers were evaluated against writing our own layer on
 `odbc-sys`.
 
 `odbc` (Koka/odbc-rs) is out on the facts: last released 2020-05-09, 1,899 lines, pinned to
@@ -160,7 +160,7 @@ The addon builds, loads and passes an end-to-end suite against PostgreSQL: reads
 correct types (including `BIGINT` beyond 2^53 as a JavaScript `BigInt`, `BYTEA` as a
 `Buffer`, and nulls), parameters, `count` on INSERT/UPDATE/DELETE, prepared statements,
 commit and rollback, `odbcErrors` on failures, and a connection that stays usable after a
-failed statement. `test/manual/smoke.mjs` is that suite; point `SMOKE_CONNECTION_STRING` at a DSN.
+failed statement. `test/manual/smoke.ts` is that suite; point `SMOKE_CONNECTION_STRING` at a DSN.
 
 It also passes against the **real testlab Ingres**, including the deadlock scenarios that
 froze or hung the process before 2.7.3 — the whole reason for the threading model. See
@@ -299,7 +299,7 @@ seconds, and the tests that wait a fixed twenty seconds for a full pool sometime
 The addon itself parallelises fine — ten concurrent connects in under a second — so nothing
 here argues against a thread per connection. Raising `MAX_ACTIVELY_CONNECTING` would be a
 real improvement, but it is a change to shared pool behaviour and belongs in its own MR
-rather than hiding inside a rewrite. `test/manual/connectTiming.mjs` reproduces the numbers.
+rather than hiding inside a rewrite. `test/manual/connectTiming.ts` reproduces the numbers.
 
 ## CI
 
