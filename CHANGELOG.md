@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.0.0] - 2026-12-27
+
+First stable release of the Rust addon, which replaces the C++ one of 2.x. It needs Node 24 and
+removes parts of the 2.x API, such as callbacks, cursors and `callProcedure`; the entries of the
+alphas below list everything that changed since 2.7.1.
+
+### Fixed
+
+- `error.odbcErrors` has every diagnostic record of a failed statement again, with its full message.
+  The alphas returned only the first record, and PostgreSQL messages were cut to 511 characters, so
+  a lost connection that the driver reports in a later record went unnoticed.
+
+### Known issues
+
+- The process can crash when it exits while a connection is still being opened. Seen with
+  PostgreSQL only.
+- A failed `statement.prepare` still reports only the first diagnostic record.
+
 ## [3.0.0-rustalpha.7] - 2026-12-26
 
 ### Security
