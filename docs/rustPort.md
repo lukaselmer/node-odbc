@@ -82,8 +82,8 @@ src/statement.rs   ODBCStatement
   started here, and `Connection`, `StatementImpl` and `StatementConnection` already carry
   the correct `Send` impls.
 
-`odbc-api` also supplies `DiagnosticStream`, which is what lets `odbcErrors` keep every
-diagnostic record instead of just the first. That matters: our caller decides whether a
+`odbc-api` also gives access to the diagnostics of a handle, which is what lets `odbcErrors` keep
+every diagnostic record instead of just the first. That matters: our caller decides whether a
 connection was lost by scanning all records for SQLSTATE class `08`, which is frequently not
 record one.
 
