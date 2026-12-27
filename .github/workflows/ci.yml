@@ -1,0 +1,145 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, 'alpha/**']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: Rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install stable --profile minimal --no-self-update --component rustfmt --component clippy
+      # A bare apt-get can sit for hours: it waits on the dpkg lock behind the
+      # runner's own background updates, and prompts when a mirror stalls.
+      - name: Install unixODBC
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update -o Acquire::Retries=3
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -o Acquire::Retries=3 unixodbc-dev
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+
+  javascript:
+    name: TypeScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      # The constants are generated from the Rust source rather than the built
+      # addon, so this job needs neither a toolchain nor a driver manager.
+      - run: npm run build:ts
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+
+  test:
+    name: Tests against PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: odbc
+          POSTGRES_PASSWORD: odbc
+          POSTGRES_DB: odbctest
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal --no-self-update
+
+      - name: Install unixODBC and the PostgreSQL driver
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update -o Acquire::Retries=3
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -o Acquire::Retries=3 unixodbc-dev odbc-postgresql
+
+      - name: Register the data source
+        run: |
+          cat <<'INI' > "$HOME/.odbc.ini"
+          [PGTEST]
+          Driver      = PostgreSQL Unicode
+          Servername  = localhost
+          Port        = 5432
+          Database    = odbctest
+          INI
+
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+        env:
+          DBMS: postgres
+          CONNECTION_STRING: DSN=PGTEST;UID=odbc;PWD=odbc
+          DB_SCHEMA: public
+          DB_TABLE: odbctests
+          DB_USERNAME: odbc
+
+  artefacts:
+    name: Artefact ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, platform: linux-x64 }
+          - { os: macos-latest, platform: darwin-arm64 }
+          - { os: windows-latest, platform: win32-x64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal --no-self-update
+
+      - name: Install unixODBC
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update -o Acquire::Retries=3
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -o Acquire::Retries=3 unixodbc-dev
+      - name: Install unixODBC
+        if: runner.os == 'macOS'
+        run: brew install unixodbc
+      # Windows needs no step: the driver manager is part of the OS.
+
+      - run: npm ci
+      - run: npm run build
+      - run: npm run build:ts
+
+      # Every platform we publish a prebuild for is built and loaded here, so a
+      # release cannot be the first time one of them is tried.
+      - name: Check the addon loads
+        run: node -e "const a = require('./prebuilds/${{ matrix.platform }}/odbc.node'); if (typeof a.connect !== 'function') throw new Error('connect is missing')"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: odbc-${{ matrix.platform }}
+          path: prebuilds/${{ matrix.platform }}/odbc.node
+          if-no-files-found: error
