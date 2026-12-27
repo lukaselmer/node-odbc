@@ -8,7 +8,8 @@ use crate::query::{self, Parameter};
 use crate::value::ResultSet;
 use odbc_api::{
     Connection, ConnectionOptions as DriverOptions, ConnectionTransitions, Cursor, Environment,
-    Preallocated, Prepared, Shared, handles::StatementConnection,
+    Preallocated, Prepared, Shared,
+    handles::{AsStatementRef, StatementConnection},
 };
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -62,11 +63,8 @@ impl Session {
         let mut statement = self.preallocate()?;
         let bound = query::bind(parameters);
 
-        let cursor = statement
-            .execute(sql, bound.as_slice())
-            .map_err(|error| query::plain(error, "[odbc] Error executing the statement"))?;
-
-        let drained = drain(cursor)?;
+        let executed = statement.execute(sql, bound.as_slice()).map(drain);
+        let drained = executed.map_err(|error| execution_failure(error, &mut statement))??;
         Ok(assemble(
             drained,
             statement.affected_rows(),
@@ -141,11 +139,8 @@ impl Session {
         let bound = query::bind(&slot.parameters);
         let statement = slot.prepared.as_mut().ok_or_else(not_prepared)?;
 
-        let cursor = statement
-            .execute(bound.as_slice())
-            .map_err(|error| query::plain(error, "[odbc] Error executing the statement"))?;
-
-        let drained = drain(cursor)?;
+        let executed = statement.execute(bound.as_slice()).map(drain);
+        let drained = executed.map_err(|error| execution_failure(error, statement))??;
         Ok(assemble(drained, statement.affected_rows(), sql))
     }
 
@@ -200,6 +195,11 @@ impl Session {
         let guard = self.connection.lock();
         action(guard.connection()).map_err(|error| query::plain(error, message))
     }
+}
+
+fn execution_failure(error: odbc_api::Error, statement: &mut impl AsStatementRef) -> OdbcFailure {
+    let handle = statement.as_stmt_ref();
+    OdbcFailure::from_handle(error, &handle, "[odbc] Error executing the statement")
 }
 
 /// Consumes the cursor, so that the statement is free again: `SQLRowCount`
