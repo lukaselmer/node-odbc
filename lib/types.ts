@@ -49,6 +49,11 @@ export interface ConnectionParameters {
   connectionString: string
   /** Seconds to wait for a connection to be established. 0, the default, waits forever. */
   loginTimeout?: number
+  /**
+   * The character set the driver exchanges text in, such as `windows-1252`. Defaults to UTF-8. Text
+   * it cannot hold is rejected rather than replaced.
+   */
+  encoding?: string
 }
 
 export interface PoolParameters extends ConnectionParameters {

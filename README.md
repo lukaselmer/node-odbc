@@ -234,6 +234,7 @@ In order to get a connection, you must use the `.connect` function exported from
 - **connectionString**: The connection string to connect to the database, usually by naming a DSN. Can also be a configuration object with the following properties:
   - `connectionString` **REQUIRED**: The connection string to connect to the database
   - `loginTimeout`: The number of seconds to wait for a login request to complete before returning to the application
+  - `encoding`: The character set the driver exchanges text in, such as `windows-1252` or `windows-1250`. Defaults to UTF-8. See [Text encoding](#text-encoding)
 
 #### Examples:
 
@@ -257,6 +258,12 @@ async function connectToDatabase() {
 
 connectToDatabase()
 ```
+
+#### Text encoding
+
+`encoding` applies to everything a connection exchanges as text: statements, parameters, values and names. A character the encoding does not have is rejected instead of being replaced by another one.
+
+Ingres needs it. Its client library cuts text when it converts it to a longer encoding: `ä` takes one byte in a `WIN1252` database and two in a UTF-8 client, so a full `VARCHAR(16)` loses a character per umlaut. Run the client in the character set of the server (`II_CHARSETxx=WIN1252`), so that nothing is converted, and pass the encoding the text was written in. Set `II_FORCE_HET=Y` as well: between a client and a server with the same character set, Ingres otherwise sends every `VARCHAR` padded to its full length, which made our queries up to 30 times slower.
 
 Once a Connection has been created with `odbc.connect`, you can use the following functions on the connection:
 
@@ -493,6 +500,7 @@ Note that `odbc.pool` will resolve as soon as it has created 1 connection. It wi
 - **connectionString**: The connection string to connect to the database for all connections in the pool, usually by naming a DSN. Can also be a configuration object with the following properties:
   - `connectionString` **REQUIRED**: The connection string to connect to the database
   - `loginTimeout`: The number of seconds to wait for a login request to complete before returning to the application
+  - `encoding`: The character set the driver exchanges text in, such as `windows-1252` or `windows-1250`. Defaults to UTF-8. See [Text encoding](#text-encoding)
   - `initialSize`: The initial number of Connections created in the Pool. Defaults to 10
   - `incrementSize`: How many additional Connections to create when all of the Pool's connections are taken, capped by `maxSize`. Defaults to 10
   - `maxSize`: The maximum number of open Connections the Pool will create. Unbounded by default

@@ -6,6 +6,7 @@
 //! meaning "match only entries whose value is empty", and the JavaScript API
 //! passes `null` for exactly the first case.
 
+use crate::encoding::TextEncoding;
 use crate::error::OdbcResult;
 use crate::query;
 use crate::value::ResultSet;
@@ -22,19 +23,29 @@ pub struct Selector {
     pub fourth: Option<String>,
 }
 
-pub fn tables(statement: &mut impl AsStatementRef, selector: &Selector) -> OdbcResult<ResultSet> {
+pub fn tables(
+    statement: &mut impl AsStatementRef,
+    selector: &Selector,
+    encoding: TextEncoding,
+) -> OdbcResult<ResultSet> {
     catalog_query(
         statement,
         selector,
+        encoding,
         "[odbc] Error listing tables",
         sql_tables,
     )
 }
 
-pub fn columns(statement: &mut impl AsStatementRef, selector: &Selector) -> OdbcResult<ResultSet> {
+pub fn columns(
+    statement: &mut impl AsStatementRef,
+    selector: &Selector,
+    encoding: TextEncoding,
+) -> OdbcResult<ResultSet> {
     catalog_query(
         statement,
         selector,
+        encoding,
         "[odbc] Error listing columns",
         sql_columns,
     )
@@ -128,13 +139,19 @@ type SqlChar = u16;
 fn catalog_query(
     statement: &mut impl AsStatementRef,
     selector: &Selector,
+    encoding: TextEncoding,
     message: &str,
     call: impl FnOnce(HStmt, &Arguments) -> SqlReturn,
 ) -> OdbcResult<ResultSet> {
-    let catalog = selector.catalog.as_deref().map(Restriction::new);
-    let schema = selector.schema.as_deref().map(Restriction::new);
-    let table = selector.table.as_deref().map(Restriction::new);
-    let fourth = selector.fourth.as_deref().map(Restriction::new);
+    let restriction = |name: &Option<String>| {
+        name.as_deref()
+            .map(|name| Restriction::new(name, encoding))
+            .transpose()
+    };
+    let catalog = restriction(&selector.catalog)?;
+    let schema = restriction(&selector.schema)?;
+    let table = restriction(&selector.table)?;
+    let fourth = restriction(&selector.fourth)?;
     let arguments = Arguments {
         catalog: argument(&catalog),
         schema: argument(&schema),
@@ -153,7 +170,7 @@ fn catalog_query(
 
     // Safe: the call succeeded, so the statement is in cursor state.
     let mut cursor = unsafe { CursorImpl::new(handle) };
-    let (columns, rows) = query::collect(&mut cursor)?;
+    let (columns, rows) = query::collect(&mut cursor, encoding)?;
     let row_count = rows.len() as i64;
     drop(cursor);
 
@@ -174,25 +191,15 @@ fn catalog_query(
 struct Restriction(Vec<SqlChar>);
 
 impl Restriction {
-    fn new(text: &str) -> Self {
-        let mut units: Vec<SqlChar> = encode(text);
+    fn new(name: &str, encoding: TextEncoding) -> OdbcResult<Self> {
+        let mut units = encoding.encode_name(name)?;
         units.push(0);
-        Self(units)
+        Ok(Self(units))
     }
 
     fn as_argument(&self) -> Argument {
         (self.0.as_ptr(), (self.0.len() - 1) as i16)
     }
-}
-
-#[cfg(not(windows))]
-fn encode(text: &str) -> Vec<SqlChar> {
-    text.as_bytes().to_vec()
-}
-
-#[cfg(windows)]
-fn encode(text: &str) -> Vec<SqlChar> {
-    text.encode_utf16().collect()
 }
 
 fn argument(restriction: &Option<Restriction>) -> Argument {
@@ -216,7 +223,7 @@ mod tests {
 
     #[test]
     fn a_present_restriction_carries_its_length() {
-        let present = Some(Restriction::new("public"));
+        let present = Restriction::new("public", TextEncoding::default()).ok();
         let (pointer, length) = argument(&present);
         assert!(!pointer.is_null());
         assert_eq!(length, 6);
@@ -226,7 +233,7 @@ mod tests {
     /// one, and must not collapse into a null pointer.
     #[test]
     fn an_empty_restriction_is_not_absent() {
-        let empty = Some(Restriction::new(""));
+        let empty = Restriction::new("", TextEncoding::default()).ok();
         let (pointer, length) = argument(&empty);
         assert!(!pointer.is_null());
         assert_eq!(length, 0);

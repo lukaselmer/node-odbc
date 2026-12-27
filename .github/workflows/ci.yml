@@ -76,7 +76,7 @@ jobs:
           sudo apt-get update -o Acquire::Retries=3
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -o Acquire::Retries=3 unixodbc-dev odbc-postgresql
 
-      - name: Register the data source
+      - name: Register the data sources
         run: |
           cat <<'INI' > "$HOME/.odbc.ini"
           [PGTEST]
@@ -84,6 +84,13 @@ jobs:
           Servername  = localhost
           Port        = 5432
           Database    = odbctest
+
+          [PGWIN1252]
+          Driver       = PostgreSQL ANSI
+          Servername   = localhost
+          Port         = 5432
+          Database     = odbctest
+          ConnSettings = SET client_encoding TO 'WIN1252'
           INI
 
       - run: npm ci
@@ -92,6 +99,7 @@ jobs:
         env:
           DBMS: postgres
           CONNECTION_STRING: DSN=PGTEST;UID=odbc;PWD=odbc
+          WIN1252_CONNECTION_STRING: DSN=PGWIN1252;UID=odbc;PWD=odbc
           DB_SCHEMA: public
           DB_TABLE: odbctests
           DB_USERNAME: odbc

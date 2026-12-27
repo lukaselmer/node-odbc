@@ -3,6 +3,7 @@
 //! Owned by, and only ever touched from, the connection's own thread.
 
 use crate::catalog::{self, Selector};
+use crate::encoding::TextEncoding;
 use crate::error::{OdbcFailure, OdbcResult};
 use crate::query::{self, Parameter};
 use crate::value::ResultSet;
@@ -23,10 +24,12 @@ type OwnedPreallocated = Preallocated<StatementConnection<SharedConnection>>;
 #[derive(Debug, Clone, Default)]
 pub struct ConnectionOptions {
     pub login_timeout: u32,
+    pub encoding: TextEncoding,
 }
 
 pub struct Session {
     connection: SharedConnection,
+    encoding: TextEncoding,
     statements: HashMap<u32, StatementSlot>,
     next_statement_id: u32,
 }
@@ -49,6 +52,7 @@ impl Session {
 
         Ok(Self {
             connection: Shared::new(connection),
+            encoding: options.encoding,
             statements: HashMap::new(),
             next_statement_id: 0,
         })
@@ -60,13 +64,14 @@ impl Session {
     /// INSERT/UPDATE/DELETE.
     pub fn query(&mut self, sql: &str, parameters: &[Parameter]) -> OdbcResult<ResultSet> {
         let mut statement = self.preallocate()?;
-        let bound = query::bind(parameters);
+        let bound = query::bind(parameters, self.encoding)?;
 
-        let cursor = statement
-            .execute(sql, bound.as_slice())
+        let cursor = self
+            .encoding
+            .with_sql(sql, |sql| statement.execute(sql, bound.as_slice()))?
             .map_err(|error| query::plain(error, "[odbc] Error executing the statement"))?;
 
-        let drained = drain(cursor)?;
+        let drained = drain(cursor, self.encoding)?;
         Ok(assemble(
             drained,
             statement.affected_rows(),
@@ -76,12 +81,12 @@ impl Session {
 
     pub fn tables(&mut self, selector: &Selector) -> OdbcResult<ResultSet> {
         let mut statement = self.preallocate()?;
-        catalog::tables(&mut statement, selector)
+        catalog::tables(&mut statement, selector, self.encoding)
     }
 
     pub fn columns(&mut self, selector: &Selector) -> OdbcResult<ResultSet> {
         let mut statement = self.preallocate()?;
-        catalog::columns(&mut statement, selector)
+        catalog::columns(&mut statement, selector, self.encoding)
     }
 
     /// Ask the driver whether the link is still up.
@@ -103,9 +108,8 @@ impl Session {
 
     pub fn prepare(&mut self, id: u32, sql: &str) -> OdbcResult<()> {
         let prepared = self
-            .connection
-            .lock()
-            .into_prepared(sql)
+            .encoding
+            .with_sql(sql, |sql| self.connection.lock().into_prepared(sql))?
             .map_err(|error| query::plain(error, "[odbc] Error preparing the statement"))?;
 
         let slot = self.slot(id)?;
@@ -136,16 +140,17 @@ impl Session {
     }
 
     pub fn execute(&mut self, id: u32) -> OdbcResult<ResultSet> {
+        let encoding = self.encoding;
         let slot = self.slot(id)?;
         let sql = slot.sql.clone();
-        let bound = query::bind(&slot.parameters);
+        let bound = query::bind(&slot.parameters, encoding)?;
         let statement = slot.prepared.as_mut().ok_or_else(not_prepared)?;
 
         let cursor = statement
             .execute(bound.as_slice())
             .map_err(|error| query::plain(error, "[odbc] Error executing the statement"))?;
 
-        let drained = drain(cursor)?;
+        let drained = drain(cursor, encoding)?;
         Ok(assemble(drained, statement.affected_rows(), sql))
     }
 
@@ -204,9 +209,9 @@ impl Session {
 
 /// Consumes the cursor, so that the statement is free again: `SQLRowCount`
 /// only reports meaningfully once the result set has been read.
-fn drain(cursor: Option<impl Cursor>) -> OdbcResult<Option<Drained>> {
+fn drain(cursor: Option<impl Cursor>, encoding: TextEncoding) -> OdbcResult<Option<Drained>> {
     match cursor {
-        Some(mut cursor) => Ok(Some(query::collect(&mut cursor)?)),
+        Some(mut cursor) => Ok(Some(query::collect(&mut cursor, encoding)?)),
         None => Ok(None),
     }
 }
@@ -293,13 +298,19 @@ mod tests {
 
     #[test]
     fn passes_a_login_timeout_to_the_driver() {
-        let options = ConnectionOptions { login_timeout: 7 };
+        let options = ConnectionOptions {
+            login_timeout: 7,
+            ..Default::default()
+        };
         assert_eq!(driver_options(&options).login_timeout_sec, Some(7));
     }
 
     #[test]
     fn leaves_the_login_timeout_to_the_driver_when_it_is_not_set() {
-        let options = ConnectionOptions { login_timeout: 0 };
+        let options = ConnectionOptions {
+            login_timeout: 0,
+            ..Default::default()
+        };
         assert_eq!(driver_options(&options).login_timeout_sec, None);
     }
 

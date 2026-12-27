@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- `encoding` on `connect` and `pool`, for drivers that exchange text in a character set other than
+  UTF-8. Ingres loses characters unless its client runs in the character set of the server; the
+  README has the details.
+
+### Fixed
+
+- A column name that is not valid UTF-8 no longer kills the thread of the connection.
+
 ## [3.0.0-rustalpha.7] - 2026-12-26
 
 ### Security
