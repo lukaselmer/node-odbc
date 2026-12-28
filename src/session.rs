@@ -47,8 +47,9 @@ struct StatementSlot {
 impl Session {
     pub fn connect(connection_string: &str, options: ConnectionOptions) -> OdbcResult<Self> {
         let environment = shared_environment()?;
+        let connection_string = options.encoding.connection_string(connection_string)?;
         let connection = environment
-            .connect_with_connection_string(connection_string, driver_options(&options))
+            .connect_with_connection_string(&connection_string, driver_options(&options))
             .map_err(|error| query::plain(error, "[odbc] Error connecting to the database"))?;
 
         Ok(Self {
