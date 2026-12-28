@@ -3,7 +3,7 @@ import { enqueueConnect } from './connectionQueue.ts'
 import { native } from './native.ts'
 import type { NativeConnection } from './native.ts'
 import { connectionsToCreate, connectionsToRelease } from './poolSizing.ts'
-import type { Parameter, PoolParameters, Result } from './types.ts'
+import type { ConnectionParameters, Parameter, PoolParameters, Result } from './types.ts'
 
 const REUSE_CONNECTIONS_DEFAULT = true
 const INITIAL_SIZE_DEFAULT = 10
@@ -13,6 +13,7 @@ const SHRINK_DEFAULT = true
 const MIN_SIZE_DEFAULT = 1
 const SHRINK_INTERVAL_MS_DEFAULT = 40_000
 const LOGIN_TIMEOUT_DEFAULT = 0
+const ENCODING_DEFAULT = 'utf-8'
 
 /** A `connect()` call waiting for a connection to become available. */
 interface WaitingWork {
@@ -25,13 +26,8 @@ interface PooledConnection extends Connection {
   nativeClose(): Promise<void>
 }
 
-interface ConnectionConfig {
-  connectionString: string
-  loginTimeout: number
-}
-
 export class Pool {
-  readonly connectionConfig: ConnectionConfig
+  readonly connectionConfig: ConnectionParameters
   readonly reuseConnections: boolean
   readonly initialSize: number
   readonly incrementSize: number
@@ -58,6 +54,7 @@ export class Pool {
     this.connectionConfig = {
       connectionString: configuration.connectionString,
       loginTimeout: configuration.loginTimeout ?? LOGIN_TIMEOUT_DEFAULT,
+      encoding: configuration.encoding ?? ENCODING_DEFAULT,
     }
     this.reuseConnections = configuration.reuseConnections ?? REUSE_CONNECTIONS_DEFAULT
     this.initialSize = configuration.initialSize ?? INITIAL_SIZE_DEFAULT

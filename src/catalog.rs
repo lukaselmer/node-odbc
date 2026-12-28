@@ -6,6 +6,7 @@
 //! meaning "match only entries whose value is empty", and the JavaScript API
 //! passes `null` for exactly the first case.
 
+use crate::encoding::TextEncoding;
 use crate::error::OdbcResult;
 use crate::query;
 use crate::value::ResultSet;
@@ -153,7 +154,7 @@ fn catalog_query(
 
     // Safe: the call succeeded, so the statement is in cursor state.
     let mut cursor = unsafe { CursorImpl::new(handle) };
-    let (columns, rows) = query::collect(&mut cursor)?;
+    let (columns, rows) = query::collect(&mut cursor, TextEncoding::default())?;
     let row_count = rows.len() as i64;
     drop(cursor);
 

@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- `encoding` on `connect` and `pool`, for drivers that exchange text in a character set other than
+  UTF-8. Ingres loses characters unless its client runs in the character set of the server; the
+  README has the details.
+
 ## [3.0.0] - 2026-12-27
 
 First stable release of the Rust addon, which replaces the C++ one of 2.x. It needs Node 24 and

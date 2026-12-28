@@ -5,10 +5,11 @@
 //! `SQL_ATTR_ROW_ARRAY_SIZE` support and no row-status array — which matters
 //! because the drivers this addon exists for are the ones that reject those.
 
+use crate::encoding::TextEncoding;
 use crate::error::{OdbcFailure, OdbcResult, or_placeholder};
 use crate::value::{CellValue, ColumnInfo, ResultSet, data_type_name};
 use odbc_api::handles::Statement as _;
-use odbc_api::parameter::InputParameter;
+use odbc_api::parameter::{InputParameter, VarCharBox};
 use odbc_api::{Cursor, CursorRow, IntoParameter, Nullability, Nullable, Pod, ResultSetMetadata};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -24,9 +25,12 @@ pub enum Parameter {
 /// Reads the rows, then the row count, which is why the cursor is consumed
 /// here: `SQLRowCount` is only meaningful once the result set is done, and for
 /// INSERT/UPDATE/DELETE there is no cursor at all.
-pub fn collect(cursor: &mut impl Cursor) -> OdbcResult<(Vec<ColumnInfo>, Vec<Vec<CellValue>>)> {
+pub fn collect(
+    cursor: &mut impl Cursor,
+    encoding: TextEncoding,
+) -> OdbcResult<(Vec<ColumnInfo>, Vec<Vec<CellValue>>)> {
     let columns = describe(cursor)?;
-    let rows = fetch_rows(cursor, &columns)?;
+    let rows = fetch_rows(cursor, &columns, encoding)?;
     Ok((columns, rows))
 }
 
@@ -90,7 +94,11 @@ fn column_size(cursor: &mut impl ResultSetMetadata, index: u16) -> u32 {
     column_size as u32
 }
 
-fn fetch_rows(cursor: &mut impl Cursor, columns: &[ColumnInfo]) -> OdbcResult<Vec<Vec<CellValue>>> {
+fn fetch_rows(
+    cursor: &mut impl Cursor,
+    columns: &[ColumnInfo],
+    encoding: TextEncoding,
+) -> OdbcResult<Vec<Vec<CellValue>>> {
     let mut rows = Vec::new();
     loop {
         let row = cursor
@@ -100,7 +108,7 @@ fn fetch_rows(cursor: &mut impl Cursor, columns: &[ColumnInfo]) -> OdbcResult<Ve
 
         let mut cells = Vec::with_capacity(columns.len());
         for (offset, column) in columns.iter().enumerate() {
-            cells.push(read_cell(&mut row, offset as u16 + 1, column)?);
+            cells.push(read_cell(&mut row, offset as u16 + 1, column, encoding)?);
         }
         rows.push(cells);
     }
@@ -108,7 +116,12 @@ fn fetch_rows(cursor: &mut impl Cursor, columns: &[ColumnInfo]) -> OdbcResult<Ve
 
 /// Columns are read left to right, which every driver supports; reading them
 /// out of order would need `SQL_GD_ANY_ORDER`.
-fn read_cell(row: &mut CursorRow<'_>, index: u16, column: &ColumnInfo) -> OdbcResult<CellValue> {
+fn read_cell(
+    row: &mut CursorRow<'_>,
+    index: u16,
+    column: &ColumnInfo,
+    encoding: TextEncoding,
+) -> OdbcResult<CellValue> {
     match column.data_type {
         SQL_BIGINT => read_number(row, index, CellValue::BigInt),
         SQL_TINYINT | SQL_SMALLINT | SQL_INTEGER => {
@@ -116,7 +129,10 @@ fn read_cell(row: &mut CursorRow<'_>, index: u16, column: &ColumnInfo) -> OdbcRe
         }
         SQL_REAL | SQL_FLOAT | SQL_DOUBLE => read_number(row, index, CellValue::Number),
         SQL_BINARY | SQL_VARBINARY | SQL_LONGVARBINARY => read_binary(row, index),
-        _ => read_text(row, index),
+        SQL_WCHAR | SQL_WVARCHAR | SQL_WLONGVARCHAR if !encoding.is_utf8() => {
+            read_wide_text(row, index)
+        }
+        _ => read_text(row, index, encoding),
     }
 }
 
@@ -133,7 +149,7 @@ fn read_number<T: Pod>(
     Ok(value.into_opt().map(wrap).unwrap_or(CellValue::Null))
 }
 
-fn read_text(row: &mut CursorRow<'_>, index: u16) -> OdbcResult<CellValue> {
+fn read_text(row: &mut CursorRow<'_>, index: u16, encoding: TextEncoding) -> OdbcResult<CellValue> {
     let mut buffer = Vec::new();
     let present = row
         .get_text(index, &mut buffer)
@@ -141,9 +157,19 @@ fn read_text(row: &mut CursorRow<'_>, index: u16) -> OdbcResult<CellValue> {
     if !present {
         return Ok(CellValue::Null);
     }
-    Ok(CellValue::Text(
-        String::from_utf8_lossy(&buffer).into_owned(),
-    ))
+    Ok(CellValue::Text(encoding.decode(&buffer)))
+}
+
+/// A Unicode column can hold characters the connection's encoding cannot, so it is read in UTF-16.
+fn read_wide_text(row: &mut CursorRow<'_>, index: u16) -> OdbcResult<CellValue> {
+    let mut buffer = Vec::new();
+    let present = row
+        .get_wide_text(index, &mut buffer)
+        .map_err(|error| plain(error, "[odbc] Error reading a column value"))?;
+    if !present {
+        return Ok(CellValue::Null);
+    }
+    Ok(CellValue::Text(String::from_utf16_lossy(&buffer)))
 }
 
 fn read_binary(row: &mut CursorRow<'_>, index: u16) -> OdbcResult<CellValue> {
@@ -157,19 +183,36 @@ fn read_binary(row: &mut CursorRow<'_>, index: u16) -> OdbcResult<CellValue> {
     Ok(CellValue::Binary(buffer))
 }
 
-pub fn bind(parameters: &[Parameter]) -> Vec<Box<dyn InputParameter>> {
-    parameters.iter().map(as_input_parameter).collect()
+pub fn bind(
+    parameters: &[Parameter],
+    encoding: TextEncoding,
+) -> OdbcResult<Vec<Box<dyn InputParameter>>> {
+    parameters
+        .iter()
+        .map(|parameter| as_input_parameter(parameter, encoding))
+        .collect()
 }
 
-fn as_input_parameter(parameter: &Parameter) -> Box<dyn InputParameter> {
-    match parameter {
+fn as_input_parameter(
+    parameter: &Parameter,
+    encoding: TextEncoding,
+) -> OdbcResult<Box<dyn InputParameter>> {
+    Ok(match parameter {
         Parameter::Null => Box::new(None::<String>.into_parameter()),
-        Parameter::Text(text) => Box::new(text.clone().into_parameter()),
+        Parameter::Text(text) => as_text_parameter(text, encoding)?,
         Parameter::Number(value) => as_number_parameter(*value),
         Parameter::BigInt(value) => Box::new(*value),
         Parameter::Boolean(value) => Box::new(odbc_api::Bit(u8::from(*value))),
         Parameter::Binary(bytes) => Box::new(bytes.clone().into_parameter()),
+    })
+}
+
+fn as_text_parameter(text: &str, encoding: TextEncoding) -> OdbcResult<Box<dyn InputParameter>> {
+    if encoding.is_utf8() {
+        return Ok(Box::new(text.to_owned().into_parameter()));
     }
+    let bytes = encoding.encode(text)?.into_owned();
+    Ok(Box::new(VarCharBox::from_vec(bytes)))
 }
 
 /// JavaScript has one number type; a driver does not. Ingres rejects a floating
@@ -225,6 +268,9 @@ const SQL_TINYINT: i16 = -6;
 const SQL_BINARY: i16 = -2;
 const SQL_VARBINARY: i16 = -3;
 const SQL_LONGVARBINARY: i16 = -4;
+const SQL_WCHAR: i16 = -8;
+const SQL_WVARCHAR: i16 = -9;
+const SQL_WLONGVARCHAR: i16 = -10;
 
 #[cfg(test)]
 mod tests {
@@ -237,7 +283,7 @@ mod tests {
             Parameter::Text("a".to_owned()),
             Parameter::BigInt(7),
         ];
-        assert_eq!(bind(&parameters).len(), 3);
+        assert_eq!(bind(&parameters, TextEncoding::default()).unwrap().len(), 3);
     }
 
     #[test]
@@ -279,7 +325,7 @@ mod tests {
 
     #[test]
     fn binds_nothing_for_an_empty_list() {
-        assert!(bind(&[]).is_empty());
+        assert!(bind(&[], TextEncoding::default()).unwrap().is_empty());
     }
 
     #[test]

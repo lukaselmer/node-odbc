@@ -2,7 +2,7 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OdbcConstants } from './constants.generated.ts'
-import type { Parameter, Result } from './types.ts'
+import type { ConnectionParameters, Parameter, Result } from './types.ts'
 
 /** The `ODBCConnection` class the Rust addon exports. */
 export interface NativeConnection {
@@ -36,7 +36,7 @@ export interface NativeStatement {
 }
 
 interface NativeOdbc {
-  connect(connectionString: string | { connectionString: string }): Promise<NativeConnection>
+  connect(connectionString: string | ConnectionParameters): Promise<NativeConnection>
   odbcConstants(): OdbcConstants
 }
 
