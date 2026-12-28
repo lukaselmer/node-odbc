@@ -56,6 +56,21 @@ impl TextEncoding {
         !self.0.encode(character.encode_utf8(&mut [0; 4])).2
     }
 
+    /// Not valid UTF-8 when it holds an umlaut, although it is a `str`: `odbc-api` takes nothing else.
+    #[cfg(not(windows))]
+    pub fn connection_string(self, text: &str) -> OdbcResult<Cow<'_, str>> {
+        Ok(match self.encode(text)? {
+            Cow::Borrowed(_) => Cow::Borrowed(text),
+            // Safe: `odbc-api` passes the bytes to the driver without reading them as text.
+            Cow::Owned(bytes) => Cow::Owned(unsafe { String::from_utf8_unchecked(bytes) }),
+        })
+    }
+
+    #[cfg(windows)]
+    pub fn connection_string(self, text: &str) -> OdbcResult<Cow<'_, str>> {
+        Ok(Cow::Borrowed(text))
+    }
+
     /// A statement always goes out in UTF-8, which a driver in another encoding would misread.
     pub fn check_statement(self, sql: &str) -> OdbcResult<()> {
         if self.is_utf8() || sql.is_ascii() {
@@ -102,6 +117,15 @@ mod tests {
         let failure = western.encode("Zürich → Čadca").unwrap_err();
         assert!(failure.message.contains("\"→\" (U+2192)"));
         assert!(failure.message.contains("windows-1252"));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn connects_with_the_bytes_of_the_code_page() {
+        let western = TextEncoding::named("windows-1252").unwrap();
+        let encoded = western.connection_string("Database=öbb").unwrap();
+        assert_eq!(encoded.as_bytes(), b"Database=\xF6bb");
+        assert!(western.connection_string("Database=č").is_err());
     }
 
     #[test]
