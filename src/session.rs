@@ -83,12 +83,12 @@ impl Session {
 
     pub fn tables(&mut self, selector: &Selector) -> OdbcResult<ResultSet> {
         let mut statement = self.preallocate()?;
-        catalog::tables(&mut statement, selector)
+        catalog::tables(&mut statement, selector, self.encoding)
     }
 
     pub fn columns(&mut self, selector: &Selector) -> OdbcResult<ResultSet> {
         let mut statement = self.preallocate()?;
-        catalog::columns(&mut statement, selector)
+        catalog::columns(&mut statement, selector, self.encoding)
     }
 
     /// Ask the driver whether the link is still up.

@@ -27,7 +27,7 @@ interface PooledConnection extends Connection {
 }
 
 export class Pool {
-  readonly connectionConfig: ConnectionParameters
+  readonly connectionConfig: Required<ConnectionParameters>
   readonly reuseConnections: boolean
   readonly initialSize: number
   readonly incrementSize: number

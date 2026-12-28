@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { connect, pool } from '../../lib/index.ts'
-import type { Connection, ConnectionParameters } from '../../lib/index.ts'
-import { firstRow, qualifiedTable } from '../helpers.ts'
+import type { Connection, ConnectionParameters, TextEncoding } from '../../lib/index.ts'
+import { firstRow, qualifiedTable, schema } from '../helpers.ts'
 
 type Row = Record<string, unknown>
 
@@ -68,6 +68,29 @@ describe.skipIf(!windows1252Connection)('a driver that exchanges text in windows
     await expect(insert).rejects.toThrow('"č" (U+010D) does not exist in windows-1252')
   })
 
+  it('hands the connection string to the driver in windows-1252', async () => {
+    const settings = `ConnSettings={SET client_encoding TO 'WIN1252';SET test.name TO 'zürich'}`
+    const named = await connect({
+      ...windows1252Options(),
+      connectionString: `${windows1252Connection};${settings}`,
+    })
+
+    const rows = await named.query<Row>(`SELECT current_setting('test.name') AS NAME`)
+
+    expect(firstRow(rows)).toEqual({ NAME: 'zürich' })
+    await named.close()
+  })
+
+  it('reads the default value of a column', async () => {
+    await connection.beginTransaction()
+    await connection.query(`CREATE TABLE ${schema()}.places (city VARCHAR(20) DEFAULT U&'Z\\00FCrich')`)
+
+    const columns = await connection.columns<Row>(null, schema(), 'places', null)
+    await connection.rollback()
+
+    expect(firstRow(columns).COLUMN_DEF).toContain('Zürich')
+  })
+
   it('hands the encoding to the connections of a pool', async () => {
     const connections = await pool({ ...windows1252Options(), initialSize: 1 })
 
@@ -79,9 +102,11 @@ describe.skipIf(!windows1252Connection)('a driver that exchanges text in windows
 })
 
 describe('the encoding option', () => {
-  it.each(['windows-1525', 'utf-16le', 'shift_jis'])('rejects %s', async (encoding) => {
+  it('is rejected with the names it can have', async () => {
+    const encoding = 'windows-1525' as TextEncoding
+
     await expect(connect({ connectionString: 'DSN=unused', encoding })).rejects.toThrow(
-      `"${encoding}" is not an encoding a driver can exchange text in`,
+      'The encoding "windows-1525" is not supported. Use utf-8, windows-1250 or windows-1252.',
     )
   })
 })

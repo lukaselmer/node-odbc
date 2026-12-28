@@ -50,11 +50,13 @@ export interface ConnectionParameters {
   /** Seconds to wait for a connection to be established. 0, the default, waits forever. */
   loginTimeout?: number
   /**
-   * The character set the driver exchanges text in: `utf-8`, the default, or a single-byte code page
-   * such as `windows-1252`. Text it cannot hold is rejected rather than replaced.
+   * The character set the driver exchanges text in. Defaults to `utf-8`. Text it cannot hold is
+   * rejected rather than replaced.
    */
-  encoding?: string
+  encoding?: TextEncoding
 }
+
+export type TextEncoding = 'utf-8' | 'windows-1250' | 'windows-1252'
 
 export interface PoolParameters extends ConnectionParameters {
   /** Connections opened before the pool is handed to the caller. Defaults to 10. */
