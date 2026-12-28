@@ -8,7 +8,7 @@
 
 import assert from 'node:assert/strict'
 import { connect } from '../../lib/index.ts'
-import type { Connection } from '../../lib/index.ts'
+import type { Connection, TextEncoding } from '../../lib/index.ts'
 
 const connectionString = process.env.SMOKE_CONNECTION_STRING ?? ''
 if (!connectionString) {
@@ -24,7 +24,7 @@ await check({ encoding: 'windows-1252', sample: 'Zürich Bäretswil', foreign: '
 await check({ encoding: 'windows-1250', sample: 'Žilina Čadca ťŹü', foreign: 'è' })
 
 interface CodePage {
-  encoding: string
+  encoding: TextEncoding
   /** Fills the column, with letters this code page has. */
   sample: string
   /** A letter only the other code page has. */

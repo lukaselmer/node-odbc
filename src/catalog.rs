@@ -23,19 +23,29 @@ pub struct Selector {
     pub fourth: Option<String>,
 }
 
-pub fn tables(statement: &mut impl AsStatementRef, selector: &Selector) -> OdbcResult<ResultSet> {
+pub fn tables(
+    statement: &mut impl AsStatementRef,
+    selector: &Selector,
+    encoding: TextEncoding,
+) -> OdbcResult<ResultSet> {
     catalog_query(
         statement,
         selector,
+        encoding,
         "[odbc] Error listing tables",
         sql_tables,
     )
 }
 
-pub fn columns(statement: &mut impl AsStatementRef, selector: &Selector) -> OdbcResult<ResultSet> {
+pub fn columns(
+    statement: &mut impl AsStatementRef,
+    selector: &Selector,
+    encoding: TextEncoding,
+) -> OdbcResult<ResultSet> {
     catalog_query(
         statement,
         selector,
+        encoding,
         "[odbc] Error listing columns",
         sql_columns,
     )
@@ -129,6 +139,7 @@ type SqlChar = u16;
 fn catalog_query(
     statement: &mut impl AsStatementRef,
     selector: &Selector,
+    encoding: TextEncoding,
     message: &str,
     call: impl FnOnce(HStmt, &Arguments) -> SqlReturn,
 ) -> OdbcResult<ResultSet> {
@@ -154,7 +165,7 @@ fn catalog_query(
 
     // Safe: the call succeeded, so the statement is in cursor state.
     let mut cursor = unsafe { CursorImpl::new(handle) };
-    let (columns, rows) = query::collect(&mut cursor, TextEncoding::default())?;
+    let (columns, rows) = query::collect(&mut cursor, encoding)?;
     let row_count = rows.len() as i64;
     drop(cursor);
 

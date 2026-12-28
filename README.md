@@ -261,7 +261,7 @@ connectToDatabase()
 
 #### Text encoding
 
-`encoding` applies to the connection string, parameters and values. It is `utf-8` or a single-byte code page. A character the encoding does not have is rejected instead of being replaced by another one. With an encoding other than UTF-8, a statement can only hold ASCII: pass other text as a parameter. The names of tables and columns and the driver's own error messages are read as UTF-8. On Windows, the connection string is exchanged in UTF-16.
+`encoding` applies to the connection string, parameters and values. It is `utf-8`, `windows-1250` or `windows-1252`. A character the encoding does not have is rejected instead of being replaced by another one. With an encoding other than UTF-8, a statement can only hold ASCII: pass other text as a parameter. The names of tables and columns and the driver's own error messages are read as UTF-8. On Windows, the connection string is exchanged in UTF-16.
 
 Ingres needs it. Its client library cuts text when it converts it to a longer encoding: `ä` takes one byte in a `WIN1252` database and two in a UTF-8 client, so a full `VARCHAR(16)` loses a character per umlaut. Run the client in the character set of the server (`II_CHARSETxx=WIN1252`), so that nothing is converted, and pass the encoding the text was written in. Set `II_FORCE_HET=Y` as well: between a client and a server with the same character set, Ingres otherwise sends every `VARCHAR` padded to its full length, which made our queries up to 30 times slower.
 

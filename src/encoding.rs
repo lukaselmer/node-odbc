@@ -1,7 +1,7 @@
 //! The character set a driver exchanges narrow text in.
 
 use crate::error::{OdbcFailure, OdbcResult};
-use encoding_rs::{Encoding, UTF_8};
+use encoding_rs::{Encoding, UTF_8, WINDOWS_1250, WINDOWS_1252};
 use std::borrow::Cow;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -14,17 +14,16 @@ impl Default for TextEncoding {
 }
 
 impl TextEncoding {
-    /// UTF-8 or a single-byte code page, because those give back every character they accept.
-    /// Shift_JIS, for one, stores `¥` as a backslash.
+    /// Only code pages that give back every byte they read: windows-1253, for one, does not.
     pub fn named(name: &str) -> OdbcResult<Self> {
-        Encoding::for_label(name.as_bytes())
-            .filter(|&encoding| encoding == UTF_8 || encoding.is_single_byte())
-            .map(Self)
-            .ok_or_else(|| {
-                OdbcFailure::new(format!(
-                    "[odbc] \"{name}\" is not an encoding a driver can exchange text in."
-                ))
-            })
+        match name {
+            "utf-8" => Ok(Self(UTF_8)),
+            "windows-1250" => Ok(Self(WINDOWS_1250)),
+            "windows-1252" => Ok(Self(WINDOWS_1252)),
+            _ => Err(OdbcFailure::new(format!(
+                "[odbc] The encoding \"{name}\" is not supported. Use utf-8, windows-1250 or windows-1252."
+            ))),
+        }
     }
 
     pub fn is_utf8(self) -> bool {
@@ -59,11 +58,23 @@ impl TextEncoding {
     /// Not valid UTF-8 when it holds an umlaut, although it is a `str`: `odbc-api` takes nothing else.
     #[cfg(not(windows))]
     pub fn connection_string(self, text: &str) -> OdbcResult<Cow<'_, str>> {
-        Ok(match self.encode(text)? {
+        let encoded = self
+            .encode(text)
+            .map_err(|_| self.unusable_connection_string())?;
+        Ok(match encoded {
             Cow::Borrowed(_) => Cow::Borrowed(text),
             // Safe: `odbc-api` passes the bytes to the driver without reading them as text.
             Cow::Owned(bytes) => Cow::Owned(unsafe { String::from_utf8_unchecked(bytes) }),
         })
+    }
+
+    /// Does not name the character, because it can be part of the password.
+    #[cfg(not(windows))]
+    fn unusable_connection_string(self) -> OdbcFailure {
+        OdbcFailure::new(format!(
+            "[odbc] The connection string has a character that does not exist in {}.",
+            self.0.name()
+        ))
     }
 
     #[cfg(windows)]
@@ -125,13 +136,27 @@ mod tests {
         let western = TextEncoding::named("windows-1252").unwrap();
         let encoded = western.connection_string("Database=zürich").unwrap();
         assert_eq!(encoded.as_bytes(), b"Database=z\xFCrich");
-        assert!(western.connection_string("Database=č").is_err());
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn keeps_a_character_of_the_password_out_of_the_error() {
+        let western = TextEncoding::named("windows-1252").unwrap();
+        let failure = western.connection_string("PWD=č").unwrap_err();
+        assert!(!failure.message.contains('č'));
+        assert!(!failure.message.contains("U+010D"));
     }
 
     #[test]
-    fn rejects_what_a_narrow_driver_function_cannot_take() {
-        assert!(TextEncoding::named("utf-16le").is_err());
-        assert!(TextEncoding::named("shift_jis").is_err());
-        assert!(TextEncoding::named("windows-1525").is_err());
+    fn rejects_an_encoding_it_does_not_support() {
+        for name in [
+            "utf-16le",
+            "shift_jis",
+            "windows-1253",
+            "windows-1525",
+            "latin1",
+        ] {
+            assert!(TextEncoding::named(name).is_err());
+        }
     }
 }
