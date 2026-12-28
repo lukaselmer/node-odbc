@@ -13,7 +13,8 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
-- Closing a pool also closes the connections it is still opening, and those returned to it later.
+- Closing a pool also closes the connections it is still opening, and those returned to it later. A
+  request made after that is rejected.
 
 ## [3.0.0] - 2026-12-27
 
