@@ -8,7 +8,8 @@ All notable changes to this project will be documented in this file.
 
 - `encoding` on `connect` and `pool`, for drivers that exchange text in a character set other than
   UTF-8. Ingres loses characters unless its client runs in the character set of the server; the
-  README has the details.
+  README has the details. It applies to the connection string as well, so the name of a database can
+  have an umlaut.
 
 ## [3.0.0] - 2026-12-27
 
