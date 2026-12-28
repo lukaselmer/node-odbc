@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- A lost connection could leave `close()` and later queries on it waiting forever. They are answered
+  now.
+
 ## [3.1.0] - 2026-12-28
 
 ### Added

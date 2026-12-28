@@ -12,6 +12,7 @@
 use crate::error::{OdbcFailure, OdbcResult};
 use crate::session::Session;
 use std::collections::VecDeque;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{JoinHandle, ThreadId};
@@ -152,7 +153,9 @@ impl Drop for OdbcThread {
 fn serve(shared: &Shared) {
     let mut session: SessionSlot = None;
     while let Some(job) = next_job(shared) {
-        job(&mut session);
+        // `odbc-api` panics when it cannot clean up after a lost connection. The panic drops the
+        // promise of the job, which rejects it. The jobs behind it still need this thread.
+        let _ = catch_unwind(AssertUnwindSafe(|| job(&mut session)));
         shared
             .queue
             .lock()
@@ -299,6 +302,13 @@ mod tests {
             done = guard;
             assert!(!timeout.timed_out(), "the job never ran");
         }
+    }
+
+    #[test]
+    fn keeps_working_after_a_panic() {
+        let thread = OdbcThread::spawn().expect("no ODBC thread");
+        thread.enqueue(|_| panic!("lost")).expect("not queued");
+        assert_eq!(thread.run(|_| 1).expect("no result"), 1);
     }
 
     #[test]

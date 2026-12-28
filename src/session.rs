@@ -181,12 +181,6 @@ impl Session {
         })
     }
 
-    /// Statements hold a reference to the connection, so they go first.
-    pub fn disconnect(mut self) -> OdbcResult<()> {
-        self.statements.clear();
-        Ok(())
-    }
-
     fn preallocate(&self) -> OdbcResult<OwnedPreallocated> {
         self.connection
             .lock()
