@@ -14,6 +14,7 @@ use crate::thread::OdbcThread;
 use crate::value::ResultSet;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -134,12 +135,10 @@ impl OdbcConnection {
         let connected = Arc::clone(&self.last_known_connected);
 
         self.enqueue(move |session| {
-            let outcome = match session.take() {
-                Some(session) => session.disconnect(),
-                None => Ok(()),
-            };
+            // A lost connection cannot disconnect any more, but it is closed either way.
+            let _ = catch_unwind(AssertUnwindSafe(|| drop(session.take())));
             connected.store(false, Ordering::Relaxed);
-            settle_unit(deferred, outcome);
+            settle_unit(deferred, Ok(()));
 
             // Stopping joins this very thread, so it cannot run here.
             std::thread::spawn(move || thread.stop());
