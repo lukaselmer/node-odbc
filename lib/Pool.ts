@@ -92,6 +92,8 @@ export class Pool {
    * for long enough is dropped by the network, telling neither end.
    */
   async connect(): Promise<PooledConnection> {
+    if (this.isClosed) throw new Error('The pool is closed')
+
     const free = this.freeConnections.shift()
     if (free) return free
 

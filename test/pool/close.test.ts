@@ -17,7 +17,7 @@ describe('.close()', () => {
 
     await openEverythingQueued()
 
-    expect(closed.poolSize).toBe(0)
+    await waitFor(() => closed.poolSize === 0)
     expect(closed.freeConnections).toHaveLength(0)
   })
 
@@ -30,6 +30,13 @@ describe('.close()', () => {
 
     await waitFor(() => closed.poolSize === 0)
     expect(borrowed.connected).toBe(false)
+  })
+
+  it('rejects a request made after the pool was closed', async () => {
+    const closed = await pool({ connectionString: connectionString(), initialSize: 1 })
+    await closed.close()
+
+    await expect(closed.connect()).rejects.toThrow('The pool is closed')
   })
 })
 
