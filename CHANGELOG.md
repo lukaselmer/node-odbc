@@ -11,6 +11,10 @@ All notable changes to this project will be documented in this file.
   README has the details. It applies to the connection string as well, so the name of a database can
   have an umlaut.
 
+### Fixed
+
+- Closing a pool also closes the connections it is still opening, and those returned to it later.
+
 ## [3.0.0] - 2026-12-27
 
 First stable release of the Rust addon, which replaces the C++ one of 2.x. It needs Node 24 and
