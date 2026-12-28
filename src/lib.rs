@@ -1,6 +1,7 @@
 mod catalog;
 mod connection;
 mod constants;
+mod encoding;
 mod error;
 mod promise;
 mod query;
@@ -11,6 +12,8 @@ mod thread;
 mod value;
 
 use crate::connection::OdbcConnection;
+use crate::encoding::TextEncoding;
+use crate::error::OdbcResult;
 use crate::session::{ConnectionOptions, Session};
 use crate::thread::OdbcThread;
 use napi::bindgen_prelude::*;
@@ -21,6 +24,7 @@ use std::sync::Arc;
 pub struct ConnectConfiguration {
     pub connection_string: String,
     pub login_timeout: Option<u32>,
+    pub encoding: Option<String>,
 }
 
 #[napi]
@@ -42,7 +46,7 @@ pub fn connect<'env>(
     env: &'env Env,
     connection_string: Either<String, ConnectConfiguration>,
 ) -> Result<Object<'env>> {
-    let (target, options) = configuration(connection_string);
+    let configured = configuration(connection_string);
     let (deferred, promise) = promise::deferred::<OdbcConnection>(env)?;
 
     let thread =
@@ -50,7 +54,7 @@ pub fn connect<'env>(
     let owned = Arc::clone(&thread);
 
     thread
-        .enqueue(move |slot| match Session::connect(&target, options) {
+        .enqueue(move |slot| match open(configured) {
             Ok(session) => {
                 *slot = Some(session);
                 deferred.resolve(Box::new(move |_| Ok(OdbcConnection::new(owned))));
@@ -62,14 +66,25 @@ pub fn connect<'env>(
     Ok(promise)
 }
 
-fn configuration(input: Either<String, ConnectConfiguration>) -> (String, ConnectionOptions) {
+fn configuration(input: Either<String, ConnectConfiguration>) -> ConnectConfiguration {
     match input {
-        Either::A(connection_string) => (connection_string, ConnectionOptions::default()),
-        Either::B(configuration) => (
-            configuration.connection_string,
-            ConnectionOptions {
-                login_timeout: configuration.login_timeout.unwrap_or(0),
-            },
-        ),
+        Either::A(connection_string) => ConnectConfiguration {
+            connection_string,
+            login_timeout: None,
+            encoding: None,
+        },
+        Either::B(configuration) => configuration,
     }
+}
+
+fn open(configuration: ConnectConfiguration) -> OdbcResult<Session> {
+    let encoding = match configuration.encoding {
+        Some(name) => TextEncoding::named(&name)?,
+        None => TextEncoding::default(),
+    };
+    let options = ConnectionOptions {
+        login_timeout: configuration.login_timeout.unwrap_or(0),
+        encoding,
+    };
+    Session::connect(&configuration.connection_string, options)
 }
