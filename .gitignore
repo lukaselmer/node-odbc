@@ -10,7 +10,7 @@ lib/bindings
 prebuilds
 /target
 
-# Ingres test credentials, fetched from the cluster secret
+# Ingres test credentials
 .ingres.env
 qemu_*.core
 

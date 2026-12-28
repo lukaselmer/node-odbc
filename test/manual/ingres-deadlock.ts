@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { connect } from '../../lib/index.ts'
 import type { NodeOdbcError } from '../../lib/index.ts'
 
-const CS = process.env.SMOKE_CONNECTION_STRING ?? 'DSN=ing2_odbc'
+const CS = process.env.SMOKE_CONNECTION_STRING ?? 'DSN=your_ingres_dsn'
 
 // A heartbeat proves the event loop is alive: the old bug froze the whole process.
 const MAX_STALL_MS = 1000
